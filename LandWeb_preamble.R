@@ -19,7 +19,7 @@ defineModule(
       )
     ),
     childModules = character(0),
-    version = list(LandWeb_preamble = "1.0.18"),
+    version = list(LandWeb_preamble = "1.0.19"),
     timeframe = as.POSIXlt(c(NA, NA)),
     timeunit = "year",
     citation = list("citation.bib"),
@@ -67,13 +67,17 @@ defineModule(
       defineParameter(
         "ccAgeDriveId",
         "character",
-        "1fRd8UdCEKM86NyJsMLvmZqgqNra4AwyD",
+        "1ZqT0O84TAxoyGNPmfQe_rG_7zRonhRhL",
         NA,
         NA,
         paste(
-          "Google Drive id of fRI Research's `age_in2025.zip` current-condition stand-age",
-          "composite (AB Crown AVI + AB AVIE + BC VEG_COMP 2025 + CanLAD, combined by",
-          "`CellStatistics(MINIMUM, DATA)`). Update if the file is re-delivered."
+          "Google Drive id of fRI Research's current-condition stand-age composite, a zip holding",
+          "`forest_age_in2025.tif` (November 2026 delivery,",
+          "`ForestAgein2025_November_v2Fixed.zip`): the youngest of the AB AVIE, AB Crown AVI",
+          "and BC VRI R1 2025 inventory ages, NTEMS",
+          "2022 + 3 where no inventory has an age, and the CanLAD age (2025 minus the last fire,",
+          "harvest or defoliation-then-harvest year, 1985-2025) wherever that is younger. Update",
+          "if the file is re-delivered; each id is downloaded to its own directory."
         )
       ),
       defineParameter(
@@ -84,11 +88,13 @@ defineModule(
         NA,
         paste(
           "File name, resolved under `inputPath(sim)`, of the NTEMS per-pixel forest age used to",
-          "fill `age_in2025`'s gaps outside AB/BC (where CanLAD is its only source and cannot",
-          "date an undisturbed stand). Values are 0-150 years, 151 meaning '>150', and 255",
-          "non-treed. Deliberately NOT SCANFI, which would be circular and is 14-100x too low",
-          "on old forest outside AB -- see the fill block in `.inputObjects`. `NA` disables the",
-          "fill and is allowed only where `age_in2025` alone meets `ccAgeMaxMissing`."
+          "fill the pixels fRI's composite leaves without an age. The composite already fills",
+          "inventory gaps with NTEMS, but only inside the LandWeb area; `studyArea_biomassParam`",
+          "reaches 50 km beyond it, and there this fill is the only age source. Values are 0-150",
+          "years, 151 meaning '>150', and 255 non-treed. Deliberately NOT SCANFI, which would be",
+          "circular and is 14-100x too low on old forest outside AB -- see the fill block in",
+          "`.inputObjects`. `NA` disables the fill and is allowed only where the composite alone",
+          "meets `ccAgeMaxMissing`."
         )
       ),
       defineParameter(
@@ -98,9 +104,10 @@ defineModule(
         1985,
         NA,
         paste(
-          "Vintage of `ntemsAgeFile`. The fill is aged forward to the `age_in2025` epoch by",
-          "`2025 - ntemsAgeYear`; omitting that would put a step discontinuity along the AB/BC",
-          "boundary. Must match the file actually supplied -- NTEMS publishes several vintages",
+          "Vintage of `ntemsAgeFile`. The fill is aged forward to 2025, the composite's epoch, by",
+          "`2025 - ntemsAgeYear`, as fRI's own NTEMS step is; omitting that would put a step",
+          "discontinuity where the fill meets the composite. Must match the file actually",
+          "supplied -- NTEMS publishes several vintages",
           "of one product line (2019 and 2022 differ only in the disturbance window)."
         )
       ),
@@ -112,9 +119,10 @@ defineModule(
         100,
         paste(
           "Maximum percent of FOREST (LCC 2020 classes 1/2/5/6) inside the study area allowed to",
-          "have no current-condition stand age before `LandWeb_preamble` stops. Measured: groups",
-          "whose only age source is CanLAD sit near 74%; with the NTEMS fill, 0.8-12.8%. Raising",
-          "this does not fix the data -- it initialises a landscape with almost no old forest."
+          "have no current-condition stand age before `LandWeb_preamble` stops. Measured on the",
+          "November 2026 composite: 1.2-29.3% with the NTEMS fill, and up to 59.5% without it.",
+          "Raise it for one area only once its gap is understood; raising it does not fix the",
+          "data."
         )
       ),
       defineParameter(
@@ -331,8 +339,8 @@ defineModule(
         "standAgeMap",
         "SpatRaster",
         desc = paste(
-          "Current-condition stand age, aligned to the RTM: fRI Research's `age_in2025`",
-          "(AB/BC inventories + CanLAD), gap-filled from SBFI where configured. NOT",
+          "Current-condition stand age, aligned to the RTM: fRI Research's composite",
+          "(AB/BC inventories, NTEMS 2022 + 3 where they have no age, and CanLAD). NOT",
           "SCANFI-derived -- `Biomass_borealDataPrep` already defaults its stand age to a",
           "SCANFI product, so a SCANFI basis here would make the current condition a",
           "restatement of the model's own assumption rather than an observation against it."
@@ -729,8 +737,8 @@ InitMaps <- function(sim) {
   sim$LandTypeCC <- cc2020
   sim$LandTypeCC_reporting <- cc2020
 
-  ## NOTE: LCC 2020 carries no age. The current-condition age comes from fRI's `age_in2025`
-  ## composite below (gap-filled from NTEMS), deliberately NOT from SCANFI. Unchanged by this switch.
+  ## NOTE: LCC 2020 carries no age. The current-condition age comes from fRI's composite below,
+  ## deliberately NOT from SCANFI. Unchanged by this switch.
 
   ## Non-Tree pixels -----------------------------------------------------------------------------
   ## Canada LCC 2020 (NALCMS level-II) classes, and the v2 CC class each stands in for:
@@ -841,50 +849,66 @@ InitMaps <- function(sim) {
   sim$LandTypeCC_reporting <- terra::crop(sim$LandTypeCC_reporting, sim$rasterToMatch)
 
   ## Age from Current Conditions -----------------------------------------------------------------
-  ## fRI Research's `age_in2025` composite (delivered 2026-08-21). Built in ArcGIS as
-  ## `CellStatistics(MINIMUM, DATA)` over four rasters: AB Crown AVI (origin to 2019), AB AVIE
-  ## (to 2021), BC VEG_COMP_LYR_R1_POLY_2025, and CanLAD 1985-2024. Ignoring NoData makes that
-  ## MINIMUM behave as the hierarchical fill Julie described: inventory first, Crown filling
-  ## AVIE's gaps, CanLAD filling what remains and winning wherever it saw a newer disturbance.
+  ## fRI Research's composite (November 2026, `ForestAgein2025_November_v2Fixed.zip`), built in
+  ## ArcGIS in three steps on the SCANFI v2 30 m grid:
+  ##   1. the youngest of three inventory ages: AB AVIE and AB Crown AVI (2025 - ORIGIN), and BC
+  ##      VRI R1 2025 `PROJ_AGE_1` (already projected to 2025-12-31). The VRI is clipped to the
+  ##      LandWeb area rather than to BC, and it also covers Banff and Jasper, which the AVI does
+  ##      not;
+  ##   2. NTEMS 2022 forest age + 3 wherever no inventory has an age;
+  ##   3. the CanLAD v1.1 age wherever it is younger: 2025 minus the latest year of class 1 (fire),
+  ##      2 (harvest) or 5 (defoliation, then harvest) over the 41 annual maps, 1985-2025.
+  ## Checked per pixel on delivery (2026-11-26): every 2025 CanLAD event is age 0, no pixel is older
+  ## than its CanLAD disturbance, and BC equals `PROJ_AGE_1` on 99.8% of the undisturbed polygons
+  ## sampled. NoData is 65535.
   ##
-  ## COVERAGE IS NOT UNIFORM, and this is the reason for the SBFI fill below. Only AB and BC have
-  ## inventory input; everywhere else CanLAD is the sole source, and CanLAD cannot date a stand it
-  ## never saw disturbed. Measured on the delivered raster (3e5 regular samples per unit):
-  ##
-  ##   province      %NoData  medianAge  %<=40yr   |  province   %NoData  medianAge  %<=40yr
-  ##   Alberta          51.6         85     34.3   |  Ontario       90.1         22    100.0
-  ##   BritishColumbia  52.8        119     22.9   |  Yukon         98.4         12    100.0
-  ##   Saskatchewan     78.1         15    100.0   |  Nunavut       99.8         33    100.0
-  ##   Manitoba         82.1         28    100.0   |  NWT           84.9         11    100.0
-  ##
-  ## Outside AB/BC NOT ONE PIXEL exceeds 40 years -- exactly the CanLAD window (2025-1985) -- and
-  ## 78-100% carries no age at all. Initialising a study area there from this layer alone would
-  ## start the run with zero old forest, which is precisely the quantity LandWeb exists to model.
-  ## 7 of the 18 study-area groups are affected; WesternAlbertaUpland is not (7.5% NoData,
-  ## median 85, 8.1% over 150 years).
+  ## The August 2026 delivery (`age_in2025`) had no step 2, reset age at every CanLAD class
+  ## (defoliation and partial disturbance included), and added the years since the photo to BC ages
+  ## twice (about +20 years). Outside AB/BC no pixel was older than 40 years (CanLAD's window) and
+  ## 78-100% had no age, which is why this module gained its own NTEMS fill (below).
 
   ## Age map -------------------------------------------------------------------------------------
 
-  ## fRI `age_in2025` -- the primary current-condition age (see the coverage note above).
   ## Fetched via the authenticated googledrive API (`workflowtools::drive_download_once`): a
   ## reproducible Drive download of a large restricted file returns an unauthenticated sign-in
   ## HTML page, because the SA token works for the googledrive API but not for reproducible's
-  ## content download.
-  ccAgeDir <- file.path(inputPath(sim), "age2025") |> fs::dir_create()
-  ccAgeZip <- file.path(ccAgeDir, "age_in2025.zip")
+  ## content download. `drive_download_once()` skips a file already on disk, so each Drive id gets
+  ## its own directory and a re-delivery cannot be shadowed by the previous zip. The raster is found
+  ## by name: deliveries have put it at the zip root and in a subdirectory, as `age_in2025.tif` and
+  ## `forest_age_in2025.tif`.
+  ccAgeDir <- file.path(inputPath(sim), "age2025", P(sim)$ccAgeDriveId) |> fs::dir_create()
+  ccAgeZip <- file.path(ccAgeDir, "ccAge.zip")
   workflowtools::drive_download_once(googledrive::as_id(P(sim)$ccAgeDriveId), ccAgeZip)
   workflowtools::archive_extract_once(ccAgeZip, dir = ccAgeDir)
-  ccAge <- terra::rast(file.path(ccAgeDir, "age_in2025.tif"))
+  ccAgeTif <- list.files(
+    ccAgeDir,
+    "^(forest_)?age_in2025[.]tif$",
+    recursive = TRUE,
+    full.names = TRUE
+  )
+  if (length(ccAgeTif) != 1L) {
+    stop(
+      "Expected one `age_in2025.tif` or `forest_age_in2025.tif` in the zip with Drive id '",
+      P(sim)$ccAgeDriveId, "'; found ", length(ccAgeTif), ".",
+      call. = FALSE
+    )
+  }
+  ccAge <- terra::rast(ccAgeTif)
 
-  ## FILL, not MINIMUM: `age_in2025` stays authoritative wherever it has a value, and the fill only
-  ## supplies pixels it left empty. The fill is age-at-`ntemsAgeYear`, aged forward to 2025;
-  ## omitting that would put a step discontinuity along the AB/BC boundary. The mechanics --
-  ## cropping first (`age_in2025` alone is 6.5e9 cells), clearing both NoData sentinels (65535,
-  ## which terra does NOT read from the tag; NTEMS 255 = non-treed), and reprojecting the fill,
-  ## which is NOT co-registered with `age_in2025` -- live in `LandWebUtils::cc_age_composite()`,
+  ## FILL, not MINIMUM: fRI's composite stays authoritative wherever it has a value, and the fill
+  ## only supplies pixels it left empty. The composite covers only the LandWeb area, so the fill
+  ## matters on the part of the 50 km hull (`studyArea_biomassParam`) beyond it. Measured
+  ## 2026-11-26, it ages forest in 9 of the 18 groups (BigTroutLake from 59.5% of forest with no age
+  ## to 1.7%, WesternContinentalRanges from 39.9% to 2.2%) and adds nothing in the other 9. The
+  ## fill is age-at-`ntemsAgeYear`, aged forward to 2025 as fRI's own NTEMS step is; omitting that
+  ## would put a step discontinuity where the two meet. The mechanics -- cropping first (the
+  ## composite alone is 6.5e9 cells), clearing both NoData sentinels (65535, cleared explicitly
+  ## rather than trusted to the file's tag; NTEMS 255 = non-treed), and reprojecting the fill,
+  ## which is NOT co-registered with the composite -- live in `LandWebUtils::cc_age_composite()`,
   ## where each is tested.
   ##
-  ## NTEMS is the fill: national, and unlike CanLAD it is not censored at 1985 -- it derives age
+  ## NTEMS is the fill, as it is fRI's step 2: national, and unlike CanLAD it is not censored at
+  ## 1985 -- it derives age
   ## three ways (Landsat disturbance 1985+, spectral recovery back to 1965, and allometric
   ## imputation from inverted site-index equations plus structure/productivity for stands showing
   ## neither), so it can age the old forest CanLAD structurally cannot. It is also the SAME source
@@ -905,7 +929,10 @@ InitMaps <- function(sim) {
   ##
   ## (2) IT IS EMPIRICALLY WRONG OUTSIDE ALBERTA. Tested against the fire regime itself
   ##     (equilibrium Poisson, `P(age >= 120) = exp(-120 / FRI)`, area-weighted over LTHFC v10 --
-  ##     independent of every age product). %Old = percent of treed pixels at age >= 120:
+  ##     independent of every age product). %Old = percent of treed pixels at age >= 120. Measured
+  ##     2026-09 on the August delivery (`age_in2025`); re-measure on the November composite before
+  ##     citing its column, since that layer no longer resets age at defoliation and its BC ages are
+  ##     about 20 years younger:
   ##
   ##       group                  FRI   expected   age_in2025   NTEMS   SBFI   SCANFI
   ##       PeaceLowland          48.7        8.6         18.9     6.4      -        -
@@ -930,7 +957,8 @@ InitMaps <- function(sim) {
   ##     two disagree (and they do: rho = 0.20-0.35 per pixel, NTEMS median 65-75 vs 95), it is
   ##     NOT the case that the fill is degrading good inventory. They are two measurement systems --
   ##     photo-interpreted stand age vs satellite-modelled age -- and the independent yardstick sits
-  ##     between them, nearer NTEMS. `age_in2025` is nonetheless kept authoritative where it exists,
+  ##     between them, nearer NTEMS. Inventory age is nonetheless kept authoritative where it
+  ##     exists,
   ##     because switching source WITHIN a study area would be worse than a bias at its edge.
   ##
   ## LIMITATION, worth knowing before reading any old-seral result outside AB/BC: 100% of NTEMS's
@@ -962,27 +990,33 @@ InitMaps <- function(sim) {
     fillNAflag = 255
   )
 
-  ## Fail loudly rather than initialise a landscape we know is wrong. `age_in2025` has inventory
-  ## input only in AB/BC; elsewhere CanLAD is its sole source and cannot date an undisturbed stand,
-  ## so coverage collapses.
+  ## Fail loudly rather than initialise a landscape we know is wrong.
   ##
   ## The measure is the percent of FOREST with no age. Forest is LCC 2020 (`treeClassesCC`),
   ## independent of both age sources and deliberately NOT SCANFI. Why neither the raster, the whole
   ## study area, nor a coarser grid can be the denominator -- each was tried and each silently
   ## mis-measured -- is documented and regression-tested in `LandWebUtils::cc_age_pct_missing()`.
-  ## Measured (percent of forest with no age):
+  ## Measured 2026-11-26 on the November composite (percent of forest with no age; the other 12
+  ## groups are at most 5.2% filled):
   ##
-  ##   group                 forest share   unfilled   filled
-  ##   WesternAlbertaUpland         74.9        3.0       0.8
-  ##   LacSeulUpland                69.2       74.1       0.8
-  ##   ChurchillRiverUpland         52.9       74.6      12.8
+  ##   group                      unfilled   filled
+  ##   BigTroutLake                   59.5      1.7
+  ##   WesternContinentalRanges       39.9      2.2
+  ##   InterlakePlain                 29.3     29.3
+  ##   SlaveRiverLowland              20.4     20.4
+  ##   MidBorealLowland               14.8     14.8
+  ##   ChurchillRiverUpland           10.7     10.7
   ##
-  ## Unfilled CanLAD-only groups read ~74% and stop; every filled group passes the 25% limit.
+  ## Unfilled, BigTroutLake, WesternContinentalRanges and LakeoftheWoods (26.5%) stop, because
+  ## their hulls reach well beyond the LandWeb area. Filled, every group but InterlakePlain passes
+  ## the 25% limit; LandWeb allows it 30%.
   ##
-  ## NOTE Churchill's 12.8% is real, not a denominator artefact: ~8M cells LCC 2020 calls forest
-  ## that NTEMS calls non-treed and CanLAD never saw disturbed (0.8% in the other groups). The same
-  ## group's NTEMS Old share is half the FRI expectation; that the two share a cause is plausible
-  ## but untested. Flag the group when reporting it.
+  ## NOTE The gaps left after filling are real, not denominator artefacts. In ChurchillRiverUpland
+  ## and MidBorealLowland, and half of InterlakePlain's, they are forest in LCC 2020 that NTEMS
+  ## calls wetland or herbs and CanLAD never saw disturbed; the other half of InterlakePlain's is
+  ## Prairies aspen outside the NTEMS map. SlaveRiverLowland's has not been broken down.
+  ## ChurchillRiverUpland's NTEMS Old share is also half the FRI expectation; that the two share a
+  ## cause is plausible but untested. Flag these groups when reporting them.
   pctMissing <- LandWebUtils::cc_age_pct_missing(
     age = ccAge,
     studyArea = saVect,
@@ -991,14 +1025,25 @@ InitMaps <- function(sim) {
   )
   if (pctMissing > P(sim)$ccAgeMaxMissing) {
     stop(
-      sprintf(paste(
-        "%.1f%% of forest (LCC 2020) has no current-condition stand age for '%s' (limit %.1f%%).",
-        "`age_in2025` has inventory input only in AB/BC; elsewhere CanLAD is its only source and",
-        "cannot date an undisturbed stand. Supply `ntemsAgeFile` -- NTEMS is national and its age",
-        "structure matches the fire-return interval, which SCANFI's does not (14-100x too low",
-        "outside AB). Raising `ccAgeMaxMissing` instead would initialise a landscape with almost",
-        "no old forest, which is the quantity this project exists to report."
-      ), pctMissing, P(sim)$.studyAreaName, P(sim)$ccAgeMaxMissing),
+      sprintf(
+        paste(
+          "%.1f%% of forest (LCC 2020) has no current-condition stand age for '%s'",
+          "(limit %.1f%%). %s"
+        ),
+        pctMissing, P(sim)$.studyAreaName, P(sim)$ccAgeMaxMissing,
+        if (useNtems) {
+          paste(
+            "The NTEMS fill is on, so this is forest that neither fRI's composite nor NTEMS ages.",
+            "Find out where it is before raising `ccAgeMaxMissing` for this area."
+          )
+        } else {
+          paste(
+            "fRI's composite covers only the LandWeb area, so the rest of `studyArea_biomassParam`",
+            "has no age. Supply `ntemsAgeFile` -- NTEMS is national and its age structure matches",
+            "the fire-return interval, which SCANFI's does not (14-100x too low outside AB)."
+          )
+        }
+      ),
       call. = FALSE
     )
   }
