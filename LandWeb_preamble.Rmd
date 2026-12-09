@@ -25,14 +25,6 @@ always_allow_html: true
 
 ```{r setup-LandWeb_preamble, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE, results = "hold")
-
-if (isTRUE(Sys.getenv("R_USE_REQUIRE"))) {
-  if (!require("Require", quietly = TRUE)) {
-    install.packages("Require")
-    library(Require)
-  }
-  Require("SpaDES.core", require = FALSE, upgrade = FALSE)
-}
 ```
 
 #### Authors:
