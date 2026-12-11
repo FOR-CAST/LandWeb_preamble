@@ -19,7 +19,7 @@ defineModule(
       )
     ),
     childModules = character(0),
-    version = list(LandWeb_preamble = "1.0.19"),
+    version = list(LandWeb_preamble = "1.0.20"),
     timeframe = as.POSIXlt(c(NA, NA)),
     timeunit = "year",
     citation = list("citation.bib"),
@@ -452,6 +452,33 @@ doEvent.LandWeb_preamble <- function(sim, eventTime, eventType) {
 }
 
 InitMaps <- function(sim) {
+  ## Memory. The 30 m layers below cover the 50 km hull: 358 million cells for WesternAlbertaUpland,
+  ## 2.7 GB each in memory. Three settings keep them on disk, and are restored on exit:
+  ## - `todisk`, while the 30 m layers are made: every terra result goes to a temporary file. terra
+  ##   otherwise keeps a result in memory whenever it fits under half of `memmax`, and R frees it
+  ##   only when its garbage collector runs, which terra's memory does not trigger. For a group
+  ##   whose layers fit, the dozens of intermediate layers of the forest-land step stayed in memory.
+  ## - `memmax` 4 GB (terra's default is 16): terra works on a layer in blocks of at most half of
+  ##   this, so `lapp()` no longer reads all three of its 30 m layers into R at once.
+  ## - GDAL's block cache, 512 MB. GDAL keeps the blocks it reads in a cache of up to 5% of the
+  ##   machine's RAM (26 GB on a 503 GB node, 50 GB on a 1 TB one). A SCANFI land-cover file stores
+  ##   each row of Canada as one block (178,400 Float32 cells), so cropping it to a study area reads
+  ##   every full row the area spans, 16 GB for WesternAlbertaUpland, and GDAL kept them while
+  ##   the crop ran. Each row is read once per pass, so the small cache costs no time.
+  ## The 240 m layers stay in memory, as before. Every value is the same either way: the 30 m layers
+  ## hold whole numbers, which the temporary files store exactly.
+  terraOpts <- terra::terraOptions(print = FALSE)[c("memmax", "todisk")]
+  gdalCacheMB <- terra::gdalCache()
+  on.exit(
+    {
+      terra::terraOptions(memmax = terraOpts$memmax, todisk = terraOpts$todisk)
+      terra::gdalCache(gdalCacheMB)
+    },
+    add = TRUE
+  )
+  terra::terraOptions(memmax = if (terraOpts$memmax > 0) min(terraOpts$memmax, 4) else 4)
+  terra::gdalCache(min(gdalCacheMB, 512))
+
   ## NOTE needs to be character, not `CRS` class, for downstream use with `data.table`
   targetCRS <- LandWebUtils::LandWebCRS
 
@@ -618,6 +645,8 @@ InitMaps <- function(sim) {
     ),
     destinationPath = mod$dPath
   )$targetFilePath
+  ## the 30 m land cover goes to temporary files (see the top of this function)
+  terra::terraOptions(todisk = TRUE)
   ## study area as a SpatVector for the windowed crops below
   sa <- terra::vect(sf::st_as_sf(sim$studyArea_biomassParam))
   lcc <- terra::rast(file.path(mod$dPath, scanfiLCCFile(lccYear)))
@@ -683,6 +712,7 @@ InitMaps <- function(sim) {
       LCC
     }
   )
+  terra::terraOptions(todisk = terraOpts$todisk)
 
   if (P(sim)$pixelSize != 30) {
     stopifnot(P(sim)$pixelSize %in% c(240, 120, 90))
@@ -980,6 +1010,7 @@ InitMaps <- function(sim) {
   ## 151 means '>150' (NTEMS stops resolving age there) and is kept as-is: it is already past the
   ## 120-year Old cutoff, so the cap cannot change any seral-stage assignment.
   useNtems <- !is.na(P(sim)$ntemsAgeFile)
+  terra::terraOptions(todisk = TRUE) ## the 30 m ages go to temporary files
   ccAge <- LandWebUtils::cc_age_composite(
     base = ccAge,
     studyArea = saVect,
@@ -1047,6 +1078,8 @@ InitMaps <- function(sim) {
       call. = FALSE
     )
   }
+
+  terra::terraOptions(todisk = terraOpts$todisk)
 
   ## 30 m -> the biomass-parameter grid. `average` AGGREGATES the ~8x8 block of 30 m cells each
   ## coarse cell covers; `bilinear` would sample four neighbours instead and discard the rest.
