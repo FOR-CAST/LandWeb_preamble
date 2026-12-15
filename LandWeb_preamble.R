@@ -19,7 +19,7 @@ defineModule(
       )
     ),
     childModules = character(0),
-    version = list(LandWeb_preamble = "1.0.20"),
+    version = list(LandWeb_preamble = "1.0.21"),
     timeframe = as.POSIXlt(c(NA, NA)),
     timeunit = "year",
     citation = list("citation.bib"),
@@ -42,10 +42,9 @@ defineModule(
       "terra",
       "tidyterra",
       "XML",
-      "FOR-CAST/spatialutils",
       "FOR-CAST/workflowtools@development",
       "PredictiveEcology/LandR@development (>= 1.2.0.9061)",
-      "PredictiveEcology/LandWebUtils@development (>= 1.0.3.9049)", ## lcc2020_remap_table() rule order
+      "FOR-CAST/LandWebUtils@main (>= 1.1.1.9007)", ## landweb_buffer(), the lattice; lcc2020_remap_table() rule order
       "PredictiveEcology/pemisc@development (>= 0.0.3.9007)",
       "PredictiveEcology/reproducible@development (>= 1.2.16.9024)"
     ),
@@ -295,6 +294,15 @@ defineModule(
     ),
     inputObjects = bindrows(
       ## TODO: uses CC and fire return interval maps from URL in init
+      expectsInput(
+        "studyAreaReporting",
+        "sf",
+        desc = paste(
+          "The study-area group's tile, from `LandWebUtils::prepStudyArea(partition = )`.",
+          "When not supplied, the module calls `prepStudyArea()` with `.studyAreaName`.",
+          "Supply it as an object (`objects =`), not through `inputs =`, so it exists when `init` runs."
+        )
+      )
     ),
     outputObjects = bindrows(
       createsOutput(
@@ -452,7 +460,7 @@ doEvent.LandWeb_preamble <- function(sim, eventTime, eventType) {
 }
 
 InitMaps <- function(sim) {
-  ## Memory. The 30 m layers below cover the 50 km hull: 358 million cells for WesternAlbertaUpland,
+  ## Memory. The 30 m layers below cover the 50 km buffer: 358 million cells for WesternAlbertaUpland,
   ## 2.7 GB each in memory. Three settings keep them on disk, and are restored on exit:
   ## - `todisk`, while the 30 m layers are made: every terra result goes to a temporary file. terra
   ##   otherwise keeps a result in memory whenever it fits under half of `memmax`, and R frees it
@@ -487,7 +495,7 @@ InitMaps <- function(sim) {
   ## The shared growth-curve fitting area is built from the same map, by the same LandWebUtils code.
   ## TODO (lakes): v10 is the wLakes layer -- LAKE_TYPE == 1 are lakes (LAKE_NAME).
   ## Decide whether to drop lakes here or carry them as a water mask downstream.
-  lthfc <- LandWebUtils::landweb_lthfc(inputPath(sim), targetCRS)
+  lthfc <- LandWebUtils::landweb_lthfc(inputPath(sim), targetCRS, addBack = TRUE)
 
   ## 2023-09: added additional geoprocessing to LTHFC map to remove polygon fragments
   ## TODO (mergeSlivers + terra migration): replace the nearest-feature merge below
@@ -546,17 +554,18 @@ InitMaps <- function(sim) {
   ## studyArea is buffered version of studyAreaReporting to reduce edge effects in simulation;
   ## studyArea_biomassParam is used for parameter estimation in Biomass_borealDataPrep;
   ## studyAreaANPP uses ecological boundaries for getting PSP data in Biomass_speciesParameters.
-  sim$studyAreaReporting <- LandWebUtils::prepStudyArea(
-    name = P(sim)$.studyAreaName,
-    destinationPath = mod$dPath,
-    targetCRS = LandWebUtils::LandWebCRS
-  )
+  if (is.null(sim$studyAreaReporting)) {
+    sim$studyAreaReporting <- LandWebUtils::prepStudyArea(
+      name = P(sim)$.studyAreaName,
+      destinationPath = mod$dPath,
+      targetCRS = LandWebUtils::LandWebCRS
+    )
+  }
+  sim$studyAreaReporting <- sf::st_transform(sf::st_as_sf(sim$studyAreaReporting), targetCRS)
 
-  sim$studyArea <- spatialutils::outerBuffer(
-    sim$studyAreaReporting,
-    P(sim)$bufferDist
-  )
-  sim$studyArea_biomassParam <- spatialutils::outerBuffer(
+  ## The tile plus a buffer, with no convex hull.
+  sim$studyArea <- LandWebUtils::landweb_buffer(sim$studyAreaReporting, P(sim)$bufferDist)
+  sim$studyArea_biomassParam <- LandWebUtils::landweb_buffer(
     sim$studyAreaReporting,
     P(sim)$bufferDistLarge
   )
@@ -927,7 +936,7 @@ InitMaps <- function(sim) {
 
   ## FILL, not MINIMUM: fRI's composite stays authoritative wherever it has a value, and the fill
   ## only supplies pixels it left empty. The composite covers only the LandWeb area, so the fill
-  ## matters on the part of the 50 km hull (`studyArea_biomassParam`) beyond it. Measured
+  ## matters on the part of the 50 km buffer (`studyArea_biomassParam`) beyond it. Measured
   ## 2026-11-26, it ages forest in 9 of the 18 groups (BigTroutLake from 59.5% of forest with no age
   ## to 1.7%, WesternContinentalRanges from 39.9% to 2.2%) and adds nothing in the other 9. The
   ## fill is age-at-`ntemsAgeYear`, aged forward to 2025 as fRI's own NTEMS step is; omitting that
@@ -1039,7 +1048,7 @@ InitMaps <- function(sim) {
   ##   ChurchillRiverUpland           10.7     10.7
   ##
   ## Unfilled, BigTroutLake, WesternContinentalRanges and LakeoftheWoods (26.5%) stop, because
-  ## their hulls reach well beyond the LandWeb area. Filled, every group but InterlakePlain passes
+  ## their 50 km buffers reach well beyond the LandWeb area. Filled, every group but InterlakePlain passes
   ## the 25% limit; LandWeb allows it 30%.
   ##
   ## NOTE The gaps left after filling are real, not denominator artefacts. In ChurchillRiverUpland

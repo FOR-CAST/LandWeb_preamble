@@ -13,10 +13,16 @@ test_that("module metadata parses", {
   expect_identical(md$name, moduleName)
 })
 
-test_that("the module declares no input objects", {
-  ## It is a data-preparation module: it reads from disk and the network, not from the simList.
+test_that("the module's one input object is the study-area tile", {
   md <- SpaDES.core::moduleMetadata(module = moduleName, path = modulePath)
-  expect_equal(sum(!is.na(md$inputObjects$objectName)), 0L)
+  inputs <- stats::setNames(md$inputObjects$objectClass, md$inputObjects$objectName)
+  expect_identical(inputs[!is.na(names(inputs))], c(studyAreaReporting = "sf"))
+})
+
+test_that("reqdPkgs asks for the LandWebUtils with the lattice and buffer, and no spatialutils", {
+  pk <- unlist(SpaDES.core::moduleMetadata(module = moduleName, path = modulePath)$reqdPkgs)
+  expect_true("FOR-CAST/LandWebUtils@main (>= 1.1.1.9007)" %in% pk)
+  expect_false(any(grepl("spatialutils", pk)))
 })
 
 test_that("outputs are the expected names and classes", {
