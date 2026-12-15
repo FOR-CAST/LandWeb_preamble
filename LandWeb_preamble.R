@@ -947,7 +947,22 @@ InitMaps <- function(sim) {
       call. = FALSE
     )
   }
-  ccAge <- terra::rast(ccAgeTif)
+  ccAgeFile <- terra::rast(ccAgeTif)
+  ## `near` below needs the 30 m cells on the SCANFI 30 m grid, or it would shift every age by up
+  ## to half a cell without a sign of it. The header of the delivered file is enough to check.
+  if (!LandWebUtils::landweb_on_lattice(ccAgeFile, res = 30)) {
+    stop(
+      "LandWeb_preamble: the current-condition age composite `", basename(ccAgeTif),
+      "` is not on the SCANFI 30 m grid: its resolution is ",
+      paste(terra::res(ccAgeFile), collapse = " x "), " m and its origin (xmin, ymax) is (",
+      terra::xmin(ccAgeFile), ", ", terra::ymax(ccAgeFile), "), where the grid is at whole ",
+      "multiples of 30 m from (",
+      paste(LandWebUtils::landweb_lattice_anchor(), collapse = ", "), "). ",
+      "Resampling it with `near` would shift the ages.",
+      call. = FALSE
+    )
+  }
+  ccAge <- ccAgeFile
 
   ## FILL, not MINIMUM: fRI's composite stays authoritative wherever it has a value, and the fill
   ## only supplies pixels it left empty. The composite covers only the LandWeb area, so the fill
@@ -1109,23 +1124,13 @@ InitMaps <- function(sim) {
 
   ## 30 m -> the biomass-parameter grid, taking the age of one 30 m pixel per 240 m cell
   ## (`near`). User's decision, 2026-12-10. `average` blends the 8 x 8 block of 30 m cells under a
-  ## coarse cell, which cut the share of treed cells aged 120 or more by 4-9 times wherever the
-  ## ages come from NTEMS, whose old stands are spread among younger ones; `near` keeps a value
-  ## the stand has. A cell whose sampled pixel has no age stays NA, and Biomass_borealDataPrep
-  ## imputes it (`imputeBadAgeModel`, through `LandR::makeAndCleanInitialCohortData()`); it is not
-  ## filled here from its neighbours. The 30 m cells must sit on the SCANFI 30 m grid, or `near`
-  ## would shift every age by up to half a cell without a sign of it.
-  if (!LandWebUtils::landweb_on_lattice(ccAge, res = 30)) {
-    stop(
-      "LandWeb_preamble: the current-condition age composite `", basename(ccAgeTif),
-      "` is not on the SCANFI 30 m grid: its resolution is ",
-      paste(terra::res(ccAge), collapse = " x "), " m and its origin (xmin, ymax) is (",
-      terra::xmin(ccAge), ", ", terra::ymax(ccAge), "), where the grid is at whole multiples of ",
-      "30 m from (", paste(LandWebUtils::landweb_lattice_anchor(), collapse = ", "), "). ",
-      "Resampling it with `near` would shift the ages.",
-      call. = FALSE
-    )
-  }
+  ## coarse cell, so a cell's age matches none of its 30 m cells; `near` takes one real 30 m age.
+  ## In the December 2026 review, `average` cut the share aged 120 or more several-fold where ages
+  ## come from NTEMS (Churchill River 5.7% to 1.3%, Mid-Boreal Lowland 6.2% to 0.7%); it is not a
+  ## general effect, and an inventory-sourced BC square showed no drop. A cell whose sampled
+  ## pixel has no age stays NA, and Biomass_borealDataPrep imputes it (`imputeBadAgeModel`,
+  ## through `LandR::makeAndCleanInitialCohortData()`); it is not filled here from its
+  ## neighbours. The 30 m grid is checked where the file is read.
   standAgeMap <- terra::project(ccAge, sim$rasterToMatch_biomassParam, method = "near") |>
     terra::mask(sim$rasterToMatch_biomassParam)
 
