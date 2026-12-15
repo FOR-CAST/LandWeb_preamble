@@ -19,7 +19,7 @@ defineModule(
       )
     ),
     childModules = character(0),
-    version = list(LandWeb_preamble = "1.0.21"),
+    version = list(LandWeb_preamble = "1.0.22"),
     timeframe = as.POSIXlt(c(NA, NA)),
     timeunit = "year",
     citation = list("citation.bib"),
@@ -658,11 +658,23 @@ InitMaps <- function(sim) {
   terra::terraOptions(todisk = TRUE)
   ## study area as a SpatVector for the windowed crops below
   sa <- terra::vect(sf::st_as_sf(sim$studyArea_biomassParam))
+  ## One lattice for every group (spec 5.2): the crop's extent snaps outward to multiples of
+  ## `pixelSize` from the SCANFI grid's corner, so that after `aggregate()` the 240 m cells of
+  ## every group coincide and neighbouring groups can be mosaicked without resampling. Cropping to
+  ## the study area's own extent put each group's origin 30-210 m from the others'.
   lcc <- terra::rast(file.path(mod$dPath, scanfiLCCFile(lccYear)))
-  lcc <- terra::crop(lcc, terra::project(sa, terra::crs(lcc)), mask = TRUE) |>
+  lcc <- LandWebUtils::landweb_lattice_crop(lcc, sa, res = P(sim)$pixelSize) |>
     terra::as.int()
+  ## FAO and LCC 2020 are cropped by the snapped extent, not by the study area's, so that they
+  ## cover every cell of `lcc`
+  latticeExtIn <- function(crs) {
+    terra::as.polygons(terra::ext(lcc), crs = terra::crs(lcc)) |>
+      terra::densify(interval = 5000) |>
+      terra::project(crs) |>
+      terra::ext()
+  }
   fao <- terra::rast(faoFile)
-  fao <- terra::crop(fao, terra::ext(terra::project(sa, terra::crs(fao)))) |>
+  fao <- terra::crop(fao, latticeExtIn(terra::crs(fao))) |>
     terra::project(lcc, method = "near")
   ## Forest land, as LandR#228 decides it: ground the FAO 2022 forest layer calls forest (code 1,
   ## treed; code 2, opened by fire or harvest since 1984) or that SCANFI shows treed in any of
@@ -703,7 +715,7 @@ InitMaps <- function(sim) {
     )
   }
   cc2020 <- terra::rast(ccFile)
-  cc2020 <- terra::crop(cc2020, terra::ext(terra::project(sa, terra::crs(cc2020)))) |>
+  cc2020 <- terra::crop(cc2020, latticeExtIn(terra::crs(cc2020))) |>
     terra::project(lcc, method = "near") |>
     terra::as.int()
 
@@ -1170,6 +1182,32 @@ InitMaps <- function(sim) {
   })
 
   compareGeom(sim$rasterToMatch, rstFireReturnInterval, sim$flammableMap)
+
+  ## every 240 m output is on the shared lattice (Phase 5's province mosaics rely on it)
+  latticeObjs <- c(
+    "rasterToMatch",
+    "rasterToMatch_biomassParam",
+    "rasterToMatchReporting",
+    "rstLCC",
+    "standAgeMap",
+    "flammableMap",
+    "fireReturnInterval",
+    "LandTypeCC_reporting"
+  )
+  offLattice <- latticeObjs[
+    !vapply(
+      latticeObjs,
+      function(x) LandWebUtils::landweb_on_lattice(sim[[x]], P(sim)$pixelSize),
+      logical(1)
+    )
+  ]
+  if (length(offLattice)) {
+    stop(
+      "LandWeb_preamble: not on the shared ", P(sim)$pixelSize, " m lattice: ",
+      paste(offLattice, collapse = ", "),
+      call. = FALSE
+    )
+  }
   ## end assertions
 
   return(invisible(sim))
