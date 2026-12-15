@@ -19,7 +19,7 @@ test_that("the module's one input object is the study-area tile", {
   expect_identical(inputs[!is.na(names(inputs))], c(studyAreaReporting = "sf"))
 })
 
-test_that("reqdPkgs asks for the LandWebUtils with the lattice and buffer, and no spatialutils", {
+test_that("reqdPkgs pins LandWebUtils (>= 1.1.1.9007) and lists no spatialutils", {
   pk <- unlist(SpaDES.core::moduleMetadata(module = moduleName, path = modulePath)$reqdPkgs)
   expect_true("FOR-CAST/LandWebUtils@main (>= 1.1.1.9007)" %in% pk)
   expect_false(any(grepl("spatialutils", pk)))

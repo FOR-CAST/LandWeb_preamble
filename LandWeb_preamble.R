@@ -19,7 +19,7 @@ defineModule(
       )
     ),
     childModules = character(0),
-    version = list(LandWeb_preamble = "1.0.22"),
+    version = list(LandWeb_preamble = "1.0.23"),
     timeframe = as.POSIXlt(c(NA, NA)),
     timeunit = "year",
     citation = list("citation.bib"),
@@ -118,10 +118,11 @@ defineModule(
         100,
         paste(
           "Maximum percent of FOREST (LCC 2020 classes 1/2/5/6) inside the study area allowed to",
-          "have no current-condition stand age before `LandWeb_preamble` stops. Measured on the",
-          "November 2026 composite: 1.2-29.3% with the NTEMS fill, and up to 59.5% without it.",
-          "Raise it for one area only once its gap is understood; raising it does not fix the",
-          "data."
+          "have no current-condition stand age before `LandWeb_preamble` stops. The default is 25.",
+          "A study area whose gap is near or over the default, once the NTEMS fill has done what",
+          "it can, gets its own limit from the project that runs the module. The pixels left",
+          "without an age stay empty in `standAgeMap`, and Biomass_borealDataPrep gives them an",
+          "age, so raising the limit does not remove the gap."
         )
       ),
       defineParameter(
@@ -351,7 +352,9 @@ defineModule(
           "(AB/BC inventories, NTEMS 2022 + 3 where they have no age, and CanLAD). NOT",
           "SCANFI-derived -- `Biomass_borealDataPrep` already defaults its stand age to a",
           "SCANFI product, so a SCANFI basis here would make the current condition a",
-          "restatement of the model's own assumption rather than an observation against it."
+          "restatement of the model's own assumption rather than an observation against it. A",
+          "240 m cell takes the age of one 30 m pixel (nearest neighbour), and stays `NA` where",
+          "that pixel has no age."
         )
       ),
       createsOutput("nonTreePixels", "integer", desc = NA),
@@ -499,11 +502,11 @@ InitMaps <- function(sim) {
 
   ## 2023-09: added additional geoprocessing to LTHFC map to remove polygon fragments
   ## TODO (mergeSlivers + terra migration): replace the nearest-feature merge below
-  ## with the FOR-CAST/spatialutils function that merges a sliver into the polygon
-  ## with the LONGEST SHARED BORDER (arcpy "Eliminate" equivalent), not the nearest
-  ## feature. This whole block is still sf-based (units, st_nearest_feature, st_union,
-  ## st_drop_geometry) -- migrate to terra/tidyterra; and `area` is now plain numeric
-  ## m^2 from terra::expanse(), so fix the units comparison on the next line.
+  ## with a function that merges a sliver into the polygon with the LONGEST SHARED
+  ## BORDER (arcpy "Eliminate" equivalent), not the nearest feature. This whole block is still
+  ## sf-based (units, st_nearest_feature, st_union, st_drop_geometry) -- migrate to
+  ## terra/tidyterra; and `area` is now plain numeric m^2 from terra::expanse(), so fix the units
+  ## comparison on the next line.
   ## (mergeSlivers defaults FALSE, so this is not exercised by the current spike.)
   if (isTRUE(P(sim)$mergeSlivers)) {
     smallerThanOnePixel <- (lthfc$area <=
@@ -1060,8 +1063,9 @@ InitMaps <- function(sim) {
   ##   ChurchillRiverUpland           10.7     10.7
   ##
   ## Unfilled, BigTroutLake, WesternContinentalRanges and LakeoftheWoods (26.5%) stop, because
-  ## their 50 km buffers reach well beyond the LandWeb area. Filled, every group but InterlakePlain passes
-  ## the 25% limit; LandWeb allows it 30%.
+  ## their 50 km buffers reach well beyond the LandWeb area. Filled, every group but
+  ## InterlakePlain passes the default limit of 25%. LandWeb raises the limit for a group whose gap
+  ## is near or over it (`_targets.R`, `cc_age_max_missing`; InterlakePlain gets 30%).
   ##
   ## NOTE The gaps left after filling are real, not denominator artefacts. In ChurchillRiverUpland
   ## and MidBorealLowland, and half of InterlakePlain's, they are forest in LCC 2020 that NTEMS
@@ -1075,6 +1079,7 @@ InitMaps <- function(sim) {
     landcover = terra::rast(ccFile),
     forestClasses = treeClassesCC
   )
+  message(sprintf("%.2f%% of forest (LCC 2020) has no current-condition stand age", pctMissing))
   if (pctMissing > P(sim)$ccAgeMaxMissing) {
     stop(
       sprintf(
@@ -1102,9 +1107,26 @@ InitMaps <- function(sim) {
 
   terra::terraOptions(todisk = terraOpts$todisk)
 
-  ## 30 m -> the biomass-parameter grid. `average` AGGREGATES the ~8x8 block of 30 m cells each
-  ## coarse cell covers; `bilinear` would sample four neighbours instead and discard the rest.
-  standAgeMap <- terra::project(ccAge, sim$rasterToMatch_biomassParam, method = "average") |>
+  ## 30 m -> the biomass-parameter grid, taking the age of one 30 m pixel per 240 m cell
+  ## (`near`). User's decision, 2026-12-10. `average` blends the 8 x 8 block of 30 m cells under a
+  ## coarse cell, which cut the share of treed cells aged 120 or more by 4-9 times wherever the
+  ## ages come from NTEMS, whose old stands are spread among younger ones; `near` keeps a value
+  ## the stand has. A cell whose sampled pixel has no age stays NA, and Biomass_borealDataPrep
+  ## imputes it (`imputeBadAgeModel`, through `LandR::makeAndCleanInitialCohortData()`); it is not
+  ## filled here from its neighbours. The 30 m cells must sit on the SCANFI 30 m grid, or `near`
+  ## would shift every age by up to half a cell without a sign of it.
+  if (!LandWebUtils::landweb_on_lattice(ccAge, res = 30)) {
+    stop(
+      "LandWeb_preamble: the current-condition age composite `", basename(ccAgeTif),
+      "` is not on the SCANFI 30 m grid: its resolution is ",
+      paste(terra::res(ccAge), collapse = " x "), " m and its origin (xmin, ymax) is (",
+      terra::xmin(ccAge), ", ", terra::ymax(ccAge), "), where the grid is at whole multiples of ",
+      "30 m from (", paste(LandWebUtils::landweb_lattice_anchor(), collapse = ", "), "). ",
+      "Resampling it with `near` would shift the ages.",
+      call. = FALSE
+    )
+  }
+  standAgeMap <- terra::project(ccAge, sim$rasterToMatch_biomassParam, method = "near") |>
     terra::mask(sim$rasterToMatch_biomassParam)
 
   ## `CC_TSF` is the same surface with non-treed pixels dropped. NOTE: in the v3 `targets`
@@ -1183,7 +1205,8 @@ InitMaps <- function(sim) {
 
   compareGeom(sim$rasterToMatch, rstFireReturnInterval, sim$flammableMap)
 
-  ## every 240 m output is on the shared lattice (Phase 5's province mosaics rely on it)
+  ## every 240 m output is on the shared lattice (the province mosaics built from the groups'
+  ## outputs rely on it)
   latticeObjs <- c(
     "rasterToMatch",
     "rasterToMatch_biomassParam",
@@ -1202,9 +1225,23 @@ InitMaps <- function(sim) {
     )
   ]
   if (length(offLattice)) {
+    where <- vapply(
+      offLattice,
+      function(x) {
+        sprintf(
+          "%s (%s x %s m, origin xmin %s, ymax %s)",
+          x,
+          terra::res(sim[[x]])[[1]],
+          terra::res(sim[[x]])[[2]],
+          terra::xmin(sim[[x]]),
+          terra::ymax(sim[[x]])
+        )
+      },
+      character(1)
+    )
     stop(
       "LandWeb_preamble: not on the shared ", P(sim)$pixelSize, " m lattice: ",
-      paste(offLattice, collapse = ", "),
+      paste(where, collapse = "; "),
       call. = FALSE
     )
   }
