@@ -1,7 +1,7 @@
 ---
 title: "LandWeb_preamble Manual"
-subtitle: "v.1.0.18"
-date: "Last updated: 2026-12-05"
+subtitle: "v.1.0.24"
+date: "Last updated: 2026-12-16"
 output:
   bookdown::html_document2:
     toc: true
@@ -57,7 +57,13 @@ Table \@ref(tab:eventObjects-LandWeb-preamble) lists, for each object, the code 
   </tr>
  </thead>
 <tbody>
-  <tr grouplength="20"><td colspan="3" style="border-bottom: 1px solid;"><strong>Outputs</strong></td></tr>
+  <tr grouplength="1"><td colspan="3" style="border-bottom: 1px solid;"><strong>Inputs the module also updates</strong></td></tr>
+<tr>
+   <td style="text-align:left;padding-left: 2em;" indentlevel="1"> studyAreaReporting </td>
+   <td style="text-align:left;"> init: InitMaps() </td>
+   <td style="text-align:left;">  </td>
+  </tr>
+  <tr grouplength="19"><td colspan="3" style="border-bottom: 1px solid;"><strong>Outputs</strong></td></tr>
 <tr>
    <td style="text-align:left;padding-left: 2em;" indentlevel="1"> fireReturnInterval </td>
    <td style="text-align:left;"> init: InitMaps() </td>
@@ -130,11 +136,6 @@ Table \@ref(tab:eventObjects-LandWeb-preamble) lists, for each object, the code 
   </tr>
   <tr>
    <td style="text-align:left;padding-left: 2em;" indentlevel="1"> studyAreaLandWeb </td>
-   <td style="text-align:left;"> init: InitMaps() </td>
-   <td style="text-align:left;">  </td>
-  </tr>
-  <tr>
-   <td style="text-align:left;padding-left: 2em;" indentlevel="1"> studyAreaReporting </td>
    <td style="text-align:left;"> init: InitMaps() </td>
    <td style="text-align:left;">  </td>
   </tr>
@@ -215,10 +216,10 @@ Provide a summary of user-visible parameters.
   <tr>
    <td style="text-align:left;"> ccAgeDriveId </td>
    <td style="text-align:left;"> character </td>
-   <td style="text-align:left;"> 1fRd8UdC.... </td>
+   <td style="text-align:left;"> 1ZqT0O84.... </td>
    <td style="text-align:left;"> NA </td>
    <td style="text-align:left;"> NA </td>
-   <td style="text-align:left;"> Google Drive id of fRI Research's `age_in2025.zip` current-condition stand-age composite (AB Crown AVI + AB AVIE + BC VEG_COMP 2025 + CanLAD, combined by `CellStatistics(MINIMUM, DATA)`). Update if the file is re-delivered. </td>
+   <td style="text-align:left;"> Google Drive id of fRI Research's current-condition stand-age composite, a zip holding `forest_age_in2025.tif` (November 2026 delivery, `ForestAgein2025_November_v2Fixed.zip`): the youngest of the AB AVIE, AB Crown AVI and BC VRI R1 2025 inventory ages, NTEMS 2022 + 3 where no inventory has an age, and the CanLAD age (2025 minus the last fire, harvest or defoliation-then-harvest year, 1985-2025) wherever that is younger. Update if the file is re-delivered; each id is downloaded to its own directory. </td>
    <td style="text-align:left;"> TRUE </td>
   </tr>
   <tr>
@@ -227,7 +228,7 @@ Provide a summary of user-visible parameters.
    <td style="text-align:left;"> CA_fores.... </td>
    <td style="text-align:left;"> NA </td>
    <td style="text-align:left;"> NA </td>
-   <td style="text-align:left;"> File name, resolved under `inputPath(sim)`, of the NTEMS per-pixel forest age used to fill `age_in2025`'s gaps outside AB/BC (where CanLAD is its only source and cannot date an undisturbed stand). Values are 0-150 years, 151 meaning '&gt;150', and 255 non-treed. Deliberately NOT SCANFI, which would be circular and is 14-100x too low on old forest outside AB -- see the fill block in `.inputObjects`. `NA` disables the fill and is allowed only where `age_in2025` alone meets `ccAgeMaxMissing`. </td>
+   <td style="text-align:left;"> File name, resolved under `inputPath(sim)`, of the NTEMS per-pixel forest age used to fill the pixels fRI's composite leaves without an age. The composite already fills inventory gaps with NTEMS, but only inside the LandWeb area; `studyArea_biomassParam` reaches 50 km beyond it, and there this fill is the only age source. Values are 0-150 years, 151 meaning '&gt;150', and 255 non-treed. Deliberately NOT SCANFI, which would be circular and is 14-100x too low on old forest outside AB -- see the fill block in `.inputObjects`. `NA` disables the fill and is allowed only where the composite alone meets `ccAgeMaxMissing`. </td>
    <td style="text-align:left;"> TRUE </td>
   </tr>
   <tr>
@@ -236,7 +237,7 @@ Provide a summary of user-visible parameters.
    <td style="text-align:left;"> 2022 </td>
    <td style="text-align:left;"> 1985 </td>
    <td style="text-align:left;"> NA </td>
-   <td style="text-align:left;"> Vintage of `ntemsAgeFile`. The fill is aged forward to the `age_in2025` epoch by `2025 - ntemsAgeYear`; omitting that would put a step discontinuity along the AB/BC boundary. Must match the file actually supplied -- NTEMS publishes several vintages of one product line (2019 and 2022 differ only in the disturbance window). </td>
+   <td style="text-align:left;"> Vintage of `ntemsAgeFile`. The fill is aged forward to 2025, the composite's epoch, by `2025 - ntemsAgeYear`, as fRI's own NTEMS step is; omitting that would put a step discontinuity where the fill meets the composite. Must match the file actually supplied -- NTEMS publishes several vintages of one product line (2019 and 2022 differ only in the disturbance window). </td>
    <td style="text-align:left;"> TRUE </td>
   </tr>
   <tr>
@@ -245,7 +246,7 @@ Provide a summary of user-visible parameters.
    <td style="text-align:left;"> 25 </td>
    <td style="text-align:left;"> 0 </td>
    <td style="text-align:left;"> 100 </td>
-   <td style="text-align:left;"> Maximum percent of FOREST (LCC 2020 classes 1/2/5/6) inside the study area allowed to have no current-condition stand age before `LandWeb_preamble` stops. Measured: groups whose only age source is CanLAD sit near 74%; with the NTEMS fill, 0.8-12.8%. Raising this does not fix the data -- it initialises a landscape with almost no old forest. </td>
+   <td style="text-align:left;"> Maximum percent of FOREST (LCC 2020 classes 1/2/5/6) inside the study area allowed to have no current-condition stand age before `LandWeb_preamble` stops. The default is 25. A study area whose gap is near or over the default, once the NTEMS fill has done what it can, gets its own limit from the project that runs the module. The pixels left without an age stay empty in `standAgeMap`, and Biomass_borealDataPrep gives them an age, so raising the limit does not remove the gap. </td>
    <td style="text-align:left;"> TRUE </td>
   </tr>
   <tr>
@@ -430,7 +431,10 @@ Description of the module inputs.
  </thead>
 <tbody>
   <tr>
-
+   <td style="text-align:left;"> studyAreaReporting </td>
+   <td style="text-align:left;"> sf </td>
+   <td style="text-align:left;"> The study-area group's tile, from `LandWebUtils::prepStudyArea(partition = )`. Required: the LandWeb pipeline supplies it from the target `studyAreaTile_&lt;group&gt;`, and without it the module stops. Supply it as an object (`objects =`), not through `inputs =`, so it exists when `init` runs. </td>
+   <td style="text-align:left;"> NA </td>
   </tr>
 </tbody>
 </table>
@@ -481,7 +485,7 @@ Description of the module outputs.
   <tr>
    <td style="text-align:left;"> standAgeMap </td>
    <td style="text-align:left;"> SpatRaster </td>
-   <td style="text-align:left;"> Current-condition stand age, aligned to the RTM: fRI Research's `age_in2025` (AB/BC inventories + CanLAD), gap-filled from SBFI where configured. NOT SCANFI-derived -- `Biomass_borealDataPrep` already defaults its stand age to a SCANFI product, so a SCANFI basis here would make the current condition a restatement of the model's own assumption rather than an observation against it. </td>
+   <td style="text-align:left;"> Current-condition stand age, aligned to the RTM: fRI Research's composite (AB/BC inventories, NTEMS 2022 + 3 where they have no age, and CanLAD). NOT SCANFI-derived -- `Biomass_borealDataPrep` already defaults its stand age to a SCANFI product, so a SCANFI basis here would make the current condition a restatement of the model's own assumption rather than an observation against it. A 240 m cell takes the age of one 30 m pixel (nearest neighbour), and stays `NA` where that pixel has no age. </td>
   </tr>
   <tr>
    <td style="text-align:left;"> nonTreePixels </td>
