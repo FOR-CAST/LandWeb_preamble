@@ -19,7 +19,7 @@ defineModule(
       )
     ),
     childModules = character(0),
-    version = list(LandWeb_preamble = "1.0.23"),
+    version = list(LandWeb_preamble = "1.0.24"),
     timeframe = as.POSIXlt(c(NA, NA)),
     timeunit = "year",
     citation = list("citation.bib"),
@@ -43,7 +43,7 @@ defineModule(
       "tidyterra",
       "XML",
       "FOR-CAST/workflowtools@development",
-      "PredictiveEcology/LandR@development (>= 1.2.0.9061)",
+      "FOR-CAST/LandR@development (>= 1.2.0.9061)",
       "FOR-CAST/LandWebUtils@main (>= 1.1.1.9007)", ## landweb_buffer(), the lattice; lcc2020_remap_table() rule order
       "PredictiveEcology/pemisc@development (>= 0.0.3.9007)",
       "PredictiveEcology/reproducible@development (>= 1.2.16.9024)"
@@ -300,7 +300,8 @@ defineModule(
         "sf",
         desc = paste(
           "The study-area group's tile, from `LandWebUtils::prepStudyArea(partition = )`.",
-          "When not supplied, the module calls `prepStudyArea()` with `.studyAreaName`.",
+          "Required: the LandWeb pipeline supplies it from the target `studyAreaTile_<group>`,",
+          "and without it the module stops.",
           "Supply it as an object (`objects =`), not through `inputs =`, so it exists when `init` runs."
         )
       )
@@ -553,17 +554,11 @@ InitMaps <- function(sim) {
   sim$studyAreaLandWeb <- LandWebUtils::landweb_area(lthfc_clean)
 
   ## study areas ---------------------------------------------------------------------------------
-  ## studyAreaReporting is the study area used for reporting (e.g., FMA);
+  ## studyAreaReporting is the study-area group's tile of the partition, supplied by the pipeline;
   ## studyArea is buffered version of studyAreaReporting to reduce edge effects in simulation;
   ## studyArea_biomassParam is used for parameter estimation in Biomass_borealDataPrep;
   ## studyAreaANPP uses ecological boundaries for getting PSP data in Biomass_speciesParameters.
-  if (is.null(sim$studyAreaReporting)) {
-    sim$studyAreaReporting <- LandWebUtils::prepStudyArea(
-      name = P(sim)$.studyAreaName,
-      destinationPath = mod$dPath,
-      targetCRS = LandWebUtils::LandWebCRS
-    )
-  }
+  sim$studyAreaReporting <- requireTile(sim$studyAreaReporting, P(sim)$.studyAreaName)
   sim$studyAreaReporting <- sf::st_transform(sf::st_as_sf(sim$studyAreaReporting), targetCRS)
 
   ## The tile plus a buffer, with no convex hull.
@@ -948,25 +943,16 @@ InitMaps <- function(sim) {
     )
   }
   ccAgeFile <- terra::rast(ccAgeTif)
-  ## `near` below needs the 30 m cells on the SCANFI 30 m grid, or it would shift every age by up
-  ## to half a cell without a sign of it. The header of the delivered file is enough to check.
-  if (!LandWebUtils::landweb_on_lattice(ccAgeFile, res = 30)) {
-    stop(
-      "LandWeb_preamble: the current-condition age composite `", basename(ccAgeTif),
-      "` is not on the SCANFI 30 m grid: its resolution is ",
-      paste(terra::res(ccAgeFile), collapse = " x "), " m and its origin (xmin, ymax) is (",
-      terra::xmin(ccAgeFile), ", ", terra::ymax(ccAgeFile), "), where the grid is at whole ",
-      "multiples of 30 m from (",
-      paste(LandWebUtils::landweb_lattice_anchor(), collapse = ", "), "). ",
-      "Resampling it with `near` would shift the ages.",
-      call. = FALSE
-    )
-  }
+  ## `near` below needs the 30 m cells on the SCANFI 30 m grid, in LandWebCRS, or it would shift
+  ## every age without a sign of it. The header of the delivered file is enough to check.
+  checkCcAgeGrid(ccAgeFile, basename(ccAgeTif))
   ccAge <- ccAgeFile
 
   ## FILL, not MINIMUM: fRI's composite stays authoritative wherever it has a value, and the fill
-  ## only supplies pixels it left empty. The composite covers only the LandWeb area, so the fill
-  ## matters on the part of the 50 km buffer (`studyArea_biomassParam`) beyond it. Measured
+  ## only supplies pixels it left empty. The composite covers only the LandWeb area (its bounding
+  ## box), so the fill matters on the part of the 50 km buffer (`studyArea_biomassParam`) beyond
+  ## it; `cc_age_composite()` extends the composite over the whole buffer so the fill reaches it
+  ## (LandWebUtils 1.1.1.9007; before, it stopped at the composite's edge). Measured
   ## 2026-11-26, it ages forest in 9 of the 18 groups (BigTroutLake from 59.5% of forest with no age
   ## to 1.7%, WesternContinentalRanges from 39.9% to 2.2%) and adds nothing in the other 9. The
   ## fill is age-at-`ntemsAgeYear`, aged forward to 2025 as fRI's own NTEMS step is; omitting that
@@ -1080,7 +1066,8 @@ InitMaps <- function(sim) {
   ## Unfilled, BigTroutLake, WesternContinentalRanges and LakeoftheWoods (26.5%) stop, because
   ## their 50 km buffers reach well beyond the LandWeb area. Filled, every group but
   ## InterlakePlain passes the default limit of 25%. LandWeb raises the limit for a group whose gap
-  ## is near or over it (`_targets.R`, `cc_age_max_missing`; InterlakePlain gets 30%).
+  ## is near or over it: each group's limit comes from its own measured gap, set by the pipeline
+  ## (`_targets.R`, `cc_age_max_missing`).
   ##
   ## NOTE The gaps left after filling are real, not denominator artefacts. In ChurchillRiverUpland
   ## and MidBorealLowland, and half of InterlakePlain's, they are forest in LCC 2020 that NTEMS
@@ -1280,4 +1267,50 @@ InitLandMine <- function(sim) {
   sim$ROSTable <- LandWebUtils::landmine_ros_table()
 
   return(invisible(sim))
+}
+
+## The group's tile, or a stop. The tile is the pipeline's (`studyAreaTile_<group>`, from the
+## approved groups table); building one here from the partition builder's proposal would give
+## another tile than the approved one, and would rewrite the shared partition cache.
+requireTile <- function(tile, studyAreaName) {
+  if (is.null(tile)) {
+    stop(
+      "LandWeb_preamble: no `studyAreaReporting` was supplied for '", studyAreaName, "'. It is ",
+      "the study-area group's tile, which the LandWeb pipeline passes from the target ",
+      "`studyAreaTile_", studyAreaName, "`. To run the module outside the pipeline, build the ",
+      "tile with `LandWebUtils::prepStudyArea(<group>, <destinationPath>, partition = ",
+      "<partition>)` from the approved partition and pass it as an object: ",
+      "`simInit(..., objects = list(studyAreaReporting = <tile>))`, not through `inputs =`.",
+      call. = FALSE
+    )
+  }
+  tile
+}
+
+## Stop unless the age composite is in LandWebCRS, at 30 m on the SCANFI grid. `near` takes one
+## 30 m age per 240 m cell, so a raster in another CRS, or with its cells off that grid, would shift
+## every age without a sign of it.
+checkCcAgeGrid <- function(ccAgeFile, fileName) {
+  if (!terra::same.crs(ccAgeFile, LandWebUtils::LandWebCRS)) {
+    stop(
+      "LandWeb_preamble: the current-condition age composite `", fileName, "` is not in ",
+      "LandWebCRS: its coordinate reference system is ",
+      terra::crs(ccAgeFile, describe = TRUE)$name, ". Its cells could not be matched to the ",
+      "SCANFI 30 m grid, and reprojecting it would resample the ages.",
+      call. = FALSE
+    )
+  }
+  if (!LandWebUtils::landweb_on_lattice(ccAgeFile, res = 30)) {
+    stop(
+      "LandWeb_preamble: the current-condition age composite `", fileName,
+      "` is not on the SCANFI 30 m grid: its resolution is ",
+      paste(terra::res(ccAgeFile), collapse = " x "), " m and its origin (xmin, ymax) is (",
+      terra::xmin(ccAgeFile), ", ", terra::ymax(ccAgeFile), "), where the grid is at whole ",
+      "multiples of 30 m from (",
+      paste(LandWebUtils::landweb_lattice_anchor(), collapse = ", "), "). ",
+      "Resampling it with `near` would shift the ages.",
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
 }

@@ -25,6 +25,12 @@ test_that("reqdPkgs pins LandWebUtils (>= 1.1.1.9007) and lists no spatialutils"
   expect_false(any(grepl("spatialutils", pk)))
 })
 
+test_that("reqdPkgs takes LandR from the FOR-CAST fork", {
+  pk <- unlist(SpaDES.core::moduleMetadata(module = moduleName, path = modulePath)$reqdPkgs)
+  expect_true("FOR-CAST/LandR@development (>= 1.2.0.9061)" %in% pk)
+  expect_false(any(grepl("PredictiveEcology/LandR", pk, fixed = TRUE)))
+})
+
 test_that("outputs are the expected names and classes", {
   md <- SpaDES.core::moduleMetadata(module = moduleName, path = modulePath)
   outputs <- stats::setNames(md$outputObjects$objectClass, md$outputObjects$objectName)
