@@ -19,7 +19,7 @@ defineModule(
       )
     ),
     childModules = character(0),
-    version = list(LandWeb_preamble = "1.0.24"),
+    version = list(LandWeb_preamble = "1.0.25"),
     timeframe = as.POSIXlt(c(NA, NA)),
     timeunit = "year",
     citation = list("citation.bib"),
@@ -548,8 +548,7 @@ InitMaps <- function(sim) {
   ## 1. we want the actual LTHFC map (lthfc_clean);
   ## 2. we want the outer boundary of the entire study area (landweb_area).
 
-  sf::st_as_sf(lthfc_clean) |>
-    sf::write_sf(file.path(outputPath(sim), "landweb_lthfc_clean.shp"))
+  writeGpkg(sf::st_as_sf(lthfc_clean), file.path(outputPath(sim), "landweb_lthfc_clean.gpkg"))
 
   sim$studyAreaLandWeb <- LandWebUtils::landweb_area(lthfc_clean)
 
@@ -577,11 +576,7 @@ InitMaps <- function(sim) {
 
   ## save study area maps to file
   studyAreaDir <- file.path(inputPath(sim), "studyAreas") |> fs::dir_create()
-  sf::st_write(
-    obj = sim$studyAreaReporting,
-    dsn = file.path(studyAreaDir, glue::glue("{P(sim)$.studyAreaName}.shp")),
-    append = FALSE
-  )
+  writeGpkg(sim$studyAreaReporting, file.path(studyAreaDir, paste0(P(sim)$.studyAreaName, ".gpkg")))
 
   f_gg_studyAreas <- file.path(figurePath(sim), "studyAreas.png")
   gg_studyAreas <- ggplot() +
@@ -1285,6 +1280,20 @@ requireTile <- function(tile, studyAreaName) {
     )
   }
   tile
+}
+
+## Write `x` to the GeoPackage `path`, in a layer named after the file. Not a shapefile: its DBF cuts
+## field names to 10 characters and stores `area` (m2) as Real(24.15), which cannot hold areas of 1e8 m2
+## or more. Written to a temporary file in the same directory and renamed into place, so a file an
+## earlier run left half-written is replaced, never opened. Returns `path`.
+writeGpkg <- function(x, path) {
+  tmp <- tempfile(pattern = ".writeGpkg_", tmpdir = dirname(path), fileext = ".gpkg")
+  on.exit(unlink(tmp), add = TRUE)
+  sf::write_sf(x, tmp, layer = tools::file_path_sans_ext(basename(path)))
+  if (!file.rename(tmp, path)) {
+    stop("could not move the GeoPackage into place: ", path, call. = FALSE)
+  }
+  path
 }
 
 ## Stop unless the age composite is in LandWebCRS, at 30 m on the SCANFI grid. `near` takes one

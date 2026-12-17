@@ -39,3 +39,23 @@ test_that("the age composite must be in LandWebCRS, on the SCANFI 30 m grid", {
     "coordinate reference system"
   )
 })
+
+test_that("vector outputs go to a GeoPackage that replaces any earlier or broken file", {
+  writeGpkg <- moduleFunction("writeGpkg")
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "landweb_lthfc_clean.gpkg")
+  x <- sf::st_sf(
+    fireReturnInterval = c(60L, 120L),
+    area = c(1.09951e11, 2.5e8), ## m2; a shapefile's Real(24.15) holds at most 8 integer digits
+    geometry = sf::st_sfc(sf::st_point(c(0, 0)), sf::st_point(c(1, 1)), crs = 3400)
+  )
+  writeLines("not a GeoPackage", path) ## as a killed run might leave it
+  expect_identical(writeGpkg(x, path), path)
+  y <- sf::read_sf(path)
+  expect_identical(sf::st_layers(path)$name, "landweb_lthfc_clean")
+  expect_identical(names(y)[1:2], c("fireReturnInterval", "area"))
+  expect_identical(y$area, x$area)
+  writeGpkg(x[1, ], path)
+  expect_identical(nrow(sf::read_sf(path)), 1L)
+  expect_identical(list.files(dir), "landweb_lthfc_clean.gpkg") ## no temporary file left
+})
